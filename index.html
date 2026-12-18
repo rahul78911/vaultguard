@@ -1,0 +1,2074 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Compunnel-VaultGuard | Zero-Knowledge Local Password Repository</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#151e32',
+                            900: '#0f172a',
+                            950: '#090d16',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased min-h-screen transition-colors duration-200 selection:bg-indigo-500 selection:text-white">
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- Clipboard Auto-Clear Banner -->
+    <div id="clipboard-banner" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-indigo-600 text-white px-4 py-2.5 rounded-full shadow-lg flex items-center gap-3 text-sm font-medium border border-indigo-400/30">
+        <i data-lucide="clipboard-check" class="w-4 h-4"></i>
+        <span>Copied! Clearing clipboard in <strong id="clipboard-timer" class="font-mono">30</strong>s</span>
+        <button onclick="clearClipboardNow()" class="ml-1 px-2 py-0.5 bg-indigo-800 hover:bg-indigo-900 rounded-full text-xs transition-colors">Clear Now</button>
+    </div>
+
+    <!-- =====================================================================
+         AUTH / LOCK SCREEN VIEW
+    ====================================================================== -->
+    <div id="auth-view" class="min-h-screen flex flex-col justify-center items-center p-4">
+        <div class="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 transition-all">
+            <!-- Header & Theme Toggle -->
+            <div class="flex justify-between items-start mb-6">
+                <div class="flex items-center gap-3">
+                    <div class="w-12 h-12 rounded-xl bg-indigo-600/10 dark:bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+                        <i data-lucide="shield-check" class="w-7 h-7"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-bold tracking-tight">VaultGuard</h1>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">AES-GCM 256-bit Local Encryption</p>
+                    </div>
+                </div>
+                <button onclick="toggleTheme()" class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors" title="Toggle Theme">
+                    <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+                    <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
+                </button>
+            </div>
+
+            <!-- Setup Master Password Form (Shown on first visit) -->
+            <form id="setup-form" class="hidden space-y-4">
+                <div class="p-3.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800/60 text-xs text-indigo-800 dark:text-indigo-300 leading-relaxed">
+                    <strong>First-Time Setup:</strong> Create a strong Master Password. Your vault is encrypted locally using PBKDF2 & AES-GCM. We cannot recover lost master passwords.
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Create Master Password</label>
+                    <div class="relative">
+                        <input type="password" id="setup-password" required minlength="6" placeholder="Minimum 6 characters..." class="w-full px-4 py-3 pr-11 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+                        <button type="button" onclick="toggleInputVisibility('setup-password', this)" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1">
+                            <i data-lucide="eye" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Confirm Master Password</label>
+                    <input type="password" id="setup-password-confirm" required minlength="6" placeholder="Re-enter master password..." class="w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+                </div>
+
+                <button type="submit" class="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-md shadow-indigo-600/20 transition-all flex items-center justify-center gap-2">
+                    <i data-lucide="lock" class="w-4 h-4"></i>
+                    <span>Initialize Encrypted Vault</span>
+                </button>
+            </form>
+
+            <!-- Unlock Vault Form (Shown when vault exists) -->
+            <form id="unlock-form" class="hidden space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Master Password</label>
+                    <div class="relative">
+                        <input type="password" id="unlock-password" required placeholder="Enter your master password..." class="w-full px-4 py-3 pr-11 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+                        <button type="button" onclick="toggleInputVisibility('unlock-password', this)" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1">
+                            <i data-lucide="eye" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <button type="submit" class="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-md shadow-indigo-600/20 transition-all flex items-center justify-center gap-2">
+                    <i data-lucide="unlock" class="w-4 h-4"></i>
+                    <span>Unlock Vault</span>
+                </button>
+
+                <div class="pt-2 flex items-center justify-between text-xs">
+                    <label class="cursor-pointer text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1">
+                        <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                        <span>Restore Backup JSON</span>
+                        <input type="file" accept=".json" onchange="importVaultFromLockScreen(event)" class="hidden">
+                    </label>
+                    <button type="button" onclick="openResetModal()" class="text-rose-500 hover:underline">Reset Vault</button>
+                </div>
+            </form>
+
+            <!-- Divider & Demo Mode -->
+            <div class="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800">
+                <button type="button" onclick="enterDemoMode()" class="w-full py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-sm font-medium transition-colors flex items-center justify-center gap-2">
+                    <i data-lucide="sparkles" class="w-4 h-4 text-amber-500"></i>
+                    <span>Try Interactive Demo Mode</span>
+                </button>
+                <p class="text-[11px] text-center text-slate-400 dark:text-slate-500 mt-2">
+                    Demo mode loads sample encrypted credentials in memory without overwriting your vault.
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         MAIN VAULT DASHBOARD VIEW
+    ====================================================================== -->
+    <div id="dashboard-view" class="hidden min-h-screen flex flex-col">
+        <!-- Top Navigation Bar -->
+        <header class="sticky top-0 z-30 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+                <!-- Brand -->
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-sm">
+                        <i data-lucide="shield-check" class="w-5 h-5"></i>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="font-bold text-lg tracking-tight">VaultGuard</span>
+                        <span id="demo-badge" class="hidden px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">Demo Mode</span>
+                    </div>
+                </div>
+
+                <!-- Right Actions -->
+                <div class="flex items-center gap-2 sm:gap-3">
+                    <button onclick="openGeneratorModal()" class="p-2.5 sm:px-3.5 sm:py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-medium transition-colors flex items-center gap-2" title="Password Generator">
+                        <i data-lucide="key-round" class="w-4 h-4 text-indigo-500"></i>
+                        <span class="hidden md:inline">Generator</span>
+                    </button>
+
+                    <button onclick="openImportExportModal()" class="p-2.5 sm:px-3.5 sm:py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-medium transition-colors flex items-center gap-2" title="Import or Export Vault (JSON, CSV, TXT)">
+                        <i data-lucide="arrow-left-right" class="w-4 h-4 text-emerald-500"></i>
+                        <span class="hidden sm:inline">Import / Export</span>
+                    </button>
+
+                    <button onclick="toggleTheme()" class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors" title="Toggle Light/Dark Mode">
+                        <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+                        <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
+                    </button>
+
+                    <button onclick="lockVault()" class="p-2.5 sm:px-3.5 sm:py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/20 text-sm font-medium transition-colors flex items-center gap-2" title="Lock Vault">
+                        <i data-lucide="lock" class="w-4 h-4"></i>
+                        <span class="hidden sm:inline">Lock</span>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content Container -->
+        <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+            
+            <!-- Security Health Summary Cards -->
+            <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <!-- Total Passwords -->
+                <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
+                    <div>
+                        <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Vault Items</p>
+                        <p id="stat-total" class="text-2xl font-bold mt-1">0</p>
+                    </div>
+                    <div class="w-11 h-11 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                        <i data-lucide="database" class="w-5 h-5"></i>
+                    </div>
+                </div>
+
+                <!-- Security Score -->
+                <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
+                    <div>
+                        <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Security Health</p>
+                        <p id="stat-score" class="text-2xl font-bold mt-1 text-emerald-500">100%</p>
+                    </div>
+                    <div class="w-11 h-11 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                        <i data-lucide="activity" class="w-5 h-5"></i>
+                    </div>
+                </div>
+
+                <!-- Weak Passwords -->
+                <div onclick="filterByHealth('weak')" class="cursor-pointer bg-white dark:bg-slate-900 hover:border-amber-500/50 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between transition-colors">
+                    <div>
+                        <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Weak Passwords</p>
+                        <p id="stat-weak" class="text-2xl font-bold mt-1 text-amber-500">0</p>
+                    </div>
+                    <div class="w-11 h-11 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                        <i data-lucide="shield-alert" class="w-5 h-5"></i>
+                    </div>
+                </div>
+
+                <!-- Reused Passwords -->
+                <div onclick="filterByHealth('reused')" class="cursor-pointer bg-white dark:bg-slate-900 hover:border-rose-500/50 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between transition-colors">
+                    <div>
+                        <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Reused Passwords</p>
+                        <p id="stat-reused" class="text-2xl font-bold mt-1 text-rose-500">0</p>
+                    </div>
+                    <div class="w-11 h-11 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+                        <i data-lucide="copy-x" class="w-5 h-5"></i>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Controls Bar: Search, Category Filter & Add Button -->
+            <section class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+                <div class="flex flex-col md:flex-row gap-3 justify-between">
+                    <!-- Search Input -->
+                    <div class="relative flex-1">
+                        <i data-lucide="search" class="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                        <input type="text" id="search-input" oninput="renderCredentials()" placeholder="Search by title, username, or website URL..." class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+                    </div>
+
+                    <!-- Auto-Clear Setting + Add New Credential Button -->
+                    <div class="flex items-center gap-3">
+                        <div class="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs">
+                            <i data-lucide="timer" class="w-4 h-4 text-slate-400"></i>
+                            <span class="text-slate-500 dark:text-slate-400 hidden sm:inline">Auto-clear:</span>
+                            <select id="autoclear-select" class="bg-transparent font-medium focus:outline-none text-slate-700 dark:text-slate-200">
+                                <option value="0" class="dark:bg-slate-900">Off</option>
+                                <option value="15" class="dark:bg-slate-900">15s</option>
+                                <option value="30" selected class="dark:bg-slate-900">30s</option>
+                                <option value="60" class="dark:bg-slate-900">60s</option>
+                            </select>
+                        </div>
+
+                        <button onclick="openEntryModal()" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-sm shadow-indigo-600/20 transition-all flex items-center gap-2 text-sm whitespace-nowrap">
+                            <i data-lucide="plus" class="w-4 h-4"></i>
+                            <span>Add Credential</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Category & Health Filter Pills -->
+                <div class="flex flex-wrap items-center gap-2 pt-1" id="category-filters">
+                    <button onclick="setCategory('All')" data-cat="All" class="cat-pill active px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all bg-indigo-600 text-white">All</button>
+                    <button onclick="setCategory('Work')" data-cat="Work" class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700">Work</button>
+                    <button onclick="setCategory('Personal')" data-cat="Personal" class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700">Personal</button>
+                    <button onclick="setCategory('Finance')" data-cat="Finance" class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700">Finance</button>
+                    <button onclick="setCategory('Social')" data-cat="Social" class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700">Social</button>
+                    <button onclick="setCategory('Other')" data-cat="Other" class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700">Other</button>
+                    
+                    <span id="health-filter-badge" class="hidden ml-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 text-xs font-semibold">
+                        <span id="health-filter-label">Weak Only</span>
+                        <button onclick="clearHealthFilter()" class="hover:text-amber-800 dark:hover:text-white"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+                    </span>
+                </div>
+            </section>
+
+            <!-- Credentials Grid -->
+            <section id="credentials-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <!-- Populated dynamically via JS -->
+            </section>
+
+            <!-- Empty State -->
+            <div id="empty-state" class="hidden bg-white dark:bg-slate-900 rounded-2xl p-12 border border-slate-200 dark:border-slate-800 text-center max-w-lg mx-auto my-8">
+                <div class="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto mb-4">
+                    <i data-lucide="folder-key" class="w-7 h-7"></i>
+                </div>
+                <h3 class="text-lg font-bold">No Credentials Found</h3>
+                <p class="text-sm text-slate-500 dark:text-slate-400 mt-1 mb-5">Your vault is empty or no items match your current search and filter criteria.</p>
+                <button onclick="openEntryModal()" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                    <span>Add First Credential</span>
+                </button>
+            </div>
+
+        </main>
+    </div>
+
+    <!-- =====================================================================
+         MODAL: UNIFIED IMPORT / EXPORT HUB (JSON, CSV, TXT)
+    ====================================================================== -->
+    <div id="import-export-modal" class="hidden fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full p-6 shadow-2xl my-8">
+            <!-- Modal Header -->
+            <div class="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center">
+                        <i data-lucide="arrow-left-right" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-lg font-bold">Import & Export Vault</h2>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Encrypted JSON backups or portable CSV & TXT files</p>
+                    </div>
+                </div>
+                <button onclick="closeImportExportModal()" class="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Tabs: Export vs Import -->
+            <div class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 mt-5">
+                <button type="button" id="tab-btn-export" onclick="switchImportExportTab('export')" class="py-2 px-4 rounded-lg text-sm font-semibold transition-all bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-sm flex items-center justify-center gap-2">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    <span>Export Credentials</span>
+                </button>
+                <button type="button" id="tab-btn-import" onclick="switchImportExportTab('import')" class="py-2 px-4 rounded-lg text-sm font-semibold transition-all text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center gap-2">
+                    <i data-lucide="upload" class="w-4 h-4"></i>
+                    <span>Import Credentials</span>
+                </button>
+            </div>
+
+            <!-- TAB 1: EXPORT PANEL -->
+            <div id="panel-export" class="mt-5 space-y-4">
+                <!-- Encrypted JSON Option -->
+                <div class="p-4 rounded-2xl bg-emerald-500/5 border border-emerald-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div class="space-y-1">
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-sm text-slate-900 dark:text-white">Encrypted Vault Backup (.json)</span>
+                            <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">Recommended</span>
+                        </div>
+                        <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                            Protected with AES-GCM 256-bit encryption & PBKDF2. Safe for cloud storage or USB backups.
+                        </p>
+                    </div>
+                    <button onclick="exportVault()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-colors flex items-center justify-center gap-2 shrink-0">
+                        <i data-lucide="shield-check" class="w-4 h-4"></i>
+                        <span>Export JSON</span>
+                    </button>
+                </div>
+
+                <!-- Plaintext Security Notice -->
+                <div class="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-3 text-xs text-amber-800 dark:text-amber-300">
+                    <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-500 shrink-0 mt-0.5"></i>
+                    <div>
+                        <strong>Unencrypted Plaintext Formats:</strong> CSV and TXT exports contain readable passwords. Store them securely and delete temporary files after migrating to another password manager.
+                    </div>
+                </div>
+
+                <!-- CSV & TXT Export Cards -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <!-- CSV Export -->
+                    <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-4">
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between">
+                                <span class="font-bold text-sm flex items-center gap-1.5">
+                                    <i data-lucide="file-spreadsheet" class="w-4 h-4 text-sky-500"></i>
+                                    <span>CSV Spreadsheet (.csv)</span>
+                                </span>
+                                <span class="px-2 py-0.5 text-[10px] font-bold uppercase rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400">Plaintext</span>
+                            </div>
+                            <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                                RFC-4180 compliant columns (<code class="text-[11px] font-mono">Title,Username,Password,URL,Category,Notes</code>). Compatible with Excel, Chrome, Bitwarden, and 1Password.
+                            </p>
+                        </div>
+                        <button onclick="exportCSV()" class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors flex items-center justify-center gap-2">
+                            <i data-lucide="download" class="w-4 h-4"></i>
+                            <span>Download .CSV</span>
+                        </button>
+                    </div>
+
+                    <!-- TXT Export -->
+                    <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-4">
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between">
+                                <span class="font-bold text-sm flex items-center gap-1.5">
+                                    <i data-lucide="file-text" class="w-4 h-4 text-purple-500"></i>
+                                    <span>Readable Text (.txt)</span>
+                                </span>
+                                <span class="px-2 py-0.5 text-[10px] font-bold uppercase rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400">Plaintext</span>
+                            </div>
+                            <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                                Clean, human-readable structured blocks (<code class="text-[11px] font-mono">Title / Username / Password / URL</code>) ideal for printing or emergency physical storage.
+                            </p>
+                        </div>
+                        <button onclick="exportTXT()" class="w-full py-2.5 px-4 rounded-xl bg-slate-800 dark:bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition-colors flex items-center justify-center gap-2">
+                            <i data-lucide="download" class="w-4 h-4"></i>
+                            <span>Download .TXT</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 2: IMPORT PANEL -->
+            <div id="panel-import" class="hidden mt-5 space-y-4">
+                <!-- Dropzone / File Picker -->
+                <label id="import-dropzone" class="cursor-pointer block p-6 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-indigo-500 dark:hover:border-indigo-500 bg-slate-50/70 dark:bg-slate-950/70 text-center transition-all">
+                    <div class="w-12 h-12 rounded-2xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center mx-auto mb-3">
+                        <i data-lucide="file-up" class="w-6 h-6"></i>
+                    </div>
+                    <p class="text-sm font-bold text-slate-900 dark:text-white">Click to choose a file or drag & drop</p>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                        Supports <strong>.CSV</strong> (Chrome, Bitwarden, 1Password, Excel), <strong>.TXT</strong> (Key:Value blocks or <code class="font-mono">|</code> delimited lines), and encrypted <strong>.JSON</strong> backups
+                    </p>
+                    <input type="file" id="unified-import-input" accept=".json,.csv,.txt,text/csv,text/plain,application/json" onchange="handleUnifiedFileSelect(event)" class="hidden">
+                </label>
+
+                <!-- Format Guide Accordion / Info -->
+                <div id="import-format-hints" class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-1.5">
+                    <p class="font-semibold text-slate-700 dark:text-slate-300">Accepted TXT & CSV Formats:</p>
+                    <ul class="list-disc list-inside space-y-1">
+                        <li><strong>CSV:</strong> Auto-detects headers like <code class="font-mono">name/title</code>, <code class="font-mono">username/email/login_username</code>, <code class="font-mono">password/login_password</code>, <code class="font-mono">url/website/login_uri</code>, <code class="font-mono">category</code>, <code class="font-mono">notes</code>.</li>
+                        <li><strong>TXT Labeled Blocks:</strong> Lines starting with <code class="font-mono">Title:</code>, <code class="font-mono">Username:</code>, <code class="font-mono">Password:</code> separated by blank lines or <code class="font-mono">---</code>.</li>
+                        <li><strong>TXT Delimited Lines:</strong> One credential per line formatted as <code class="font-mono">Title | Username | Password | URL | Category | Notes</code>.</li>
+                    </ul>
+                </div>
+
+                <!-- Import Preview Area (Populated once a file is parsed) -->
+                <div id="import-preview-section" class="hidden space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl bg-indigo-500/10 border border-indigo-500/25">
+                        <div class="flex items-center gap-2.5">
+                            <i data-lucide="check-circle-2" class="w-5 h-5 text-indigo-500 shrink-0"></i>
+                            <div>
+                                <p id="import-preview-summary" class="text-sm font-bold text-slate-900 dark:text-white">Found 0 credentials</p>
+                                <p id="import-preview-meta" class="text-xs text-slate-500 dark:text-slate-400">Ready to encrypt and merge into your vault</p>
+                            </div>
+                        </div>
+                        <button type="button" onclick="resetImportPreview()" class="text-xs font-semibold text-slate-500 hover:text-rose-500 px-2.5 py-1 rounded-lg hover:bg-slate-200/50 dark:hover:bg-slate-800 transition-colors">
+                            Clear File
+                        </button>
+                    </div>
+
+                    <!-- Preview Table -->
+                    <div class="max-h-52 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950">
+                        <table class="w-full text-left text-xs">
+                            <thead class="sticky top-0 bg-slate-100 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase font-semibold">
+                                <tr>
+                                    <th class="py-2.5 px-3">Title</th>
+                                    <th class="py-2.5 px-3">Username</th>
+                                    <th class="py-2.5 px-3">Password</th>
+                                    <th class="py-2.5 px-3">Category</th>
+                                </tr>
+                            </thead>
+                            <tbody id="import-preview-tbody" class="divide-y divide-slate-200/70 dark:divide-slate-800/70">
+                                <!-- Rows injected dynamically -->
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Deduplication & Merge Options -->
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                        <label class="flex items-center gap-2.5 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                            <input type="checkbox" id="import-skip-duplicates" checked class="rounded text-indigo-600 focus:ring-indigo-500">
+                            <span>Skip exact duplicates (same Title, Username & Password)</span>
+                        </label>
+
+                        <button type="button" onclick="commitImportedCredentials()" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition-colors flex items-center justify-center gap-2">
+                            <i data-lucide="lock" class="w-4 h-4"></i>
+                            <span>Encrypt & Import to Vault</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         MODAL: ADD / EDIT CREDENTIAL
+    ====================================================================== -->
+    <div id="entry-modal" class="hidden fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl my-8">
+            <div class="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
+                <h2 id="entry-modal-title" class="text-lg font-bold">Add New Credential</h2>
+                <button onclick="closeEntryModal()" class="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form id="entry-form" onsubmit="saveCredentialEntry(event)" class="mt-4 space-y-4">
+                <input type="hidden" id="entry-id">
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Service / Title *</label>
+                        <input type="text" id="entry-title" required placeholder="e.g. GitHub, Chase Bank" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Category</label>
+                        <select id="entry-category" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+                            <option value="Work">Work</option>
+                            <option value="Personal" selected>Personal</option>
+                            <option value="Finance">Finance</option>
+                            <option value="Social">Social</option>
+                            <option value="Other">Other</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Username / Email *</label>
+                    <input type="text" id="entry-username" required placeholder="alex@example.com" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+                </div>
+
+                <div>
+                    <div class="flex justify-between items-center mb-1">
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Password *</label>
+                        <button type="button" onclick="fillGeneratedPassword()" class="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1">
+                            <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+                            <span>Generate Strong</span>
+                        </button>
+                    </div>
+                    <div class="relative">
+                        <input type="password" id="entry-password" oninput="updateEntryStrengthMeter()" required placeholder="Enter or generate password..." class="w-full px-3.5 py-2.5 pr-11 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-mono">
+                        <button type="button" onclick="toggleInputVisibility('entry-password', this)" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1">
+                            <i data-lucide="eye" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                    <!-- Password Strength Bar -->
+                    <div class="mt-2 flex items-center gap-2">
+                        <div class="flex-1 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                            <div id="entry-strength-bar" class="h-full w-0 bg-rose-500 transition-all duration-300"></div>
+                        </div>
+                        <span id="entry-strength-label" class="text-[11px] font-semibold text-slate-400">Empty</span>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Website URL</label>
+                    <input type="url" id="entry-url" placeholder="https://github.com" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Encrypted Notes</label>
+                    <textarea id="entry-notes" rows="2" placeholder="2FA backup codes, security questions, PINs..." class="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm"></textarea>
+                </div>
+
+                <div class="pt-2 flex justify-end gap-2">
+                    <button type="button" onclick="closeEntryModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-sm font-medium">Cancel</button>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm">Save to Vault</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         MODAL: PASSWORD GENERATOR
+    ====================================================================== -->
+    <div id="generator-modal" class="hidden fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+            <div class="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="key-round" class="w-5 h-5 text-indigo-500"></i>
+                    <h2 class="text-lg font-bold">Password Generator</h2>
+                </div>
+                <button onclick="closeGeneratorModal()" class="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="mt-4 space-y-5">
+                <!-- Generated Output Box -->
+                <div class="p-3.5 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                    <code id="gen-output" class="font-mono text-base sm:text-lg font-semibold text-indigo-600 dark:text-indigo-400 break-all select-all"></code>
+                    <div class="flex items-center gap-1 shrink-0">
+                        <button onclick="generatePasswordUI()" class="p-2 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300" title="Regenerate">
+                            <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                        </button>
+                        <button onclick="copyGeneratedPassword()" class="p-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white" title="Copy Password">
+                            <i data-lucide="copy" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Length Slider -->
+                <div>
+                    <div class="flex justify-between text-xs font-semibold mb-1.5">
+                        <span class="text-slate-500 dark:text-slate-400">Password Length</span>
+                        <span id="gen-length-val" class="font-mono text-indigo-600 dark:text-indigo-400 text-sm">20</span>
+                    </div>
+                    <input type="range" id="gen-length" min="8" max="64" value="20" oninput="document.getElementById('gen-length-val').textContent=this.value; generatePasswordUI()" class="w-full accent-indigo-600 cursor-pointer">
+                </div>
+
+                <!-- Character Checkboxes -->
+                <div class="grid grid-cols-2 gap-3 text-sm">
+                    <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer">
+                        <input type="checkbox" id="gen-upper" checked onchange="generatePasswordUI()" class="rounded text-indigo-600 focus:ring-indigo-500">
+                        <span>Uppercase (A-Z)</span>
+                    </label>
+                    <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer">
+                        <input type="checkbox" id="gen-lower" checked onchange="generatePasswordUI()" class="rounded text-indigo-600 focus:ring-indigo-500">
+                        <span>Lowercase (a-z)</span>
+                    </label>
+                    <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer">
+                        <input type="checkbox" id="gen-numbers" checked onchange="generatePasswordUI()" class="rounded text-indigo-600 focus:ring-indigo-500">
+                        <span>Numbers (0-9)</span>
+                    </label>
+                    <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer">
+                        <input type="checkbox" id="gen-symbols" checked onchange="generatePasswordUI()" class="rounded text-indigo-600 focus:ring-indigo-500">
+                        <span>Symbols (!@#$%)</span>
+                    </label>
+                </div>
+
+                <div class="flex items-center justify-between text-xs pt-2 border-t border-slate-200 dark:border-slate-800">
+                    <span class="text-slate-500">Cryptographic Entropy:</span>
+                    <span id="gen-entropy" class="font-mono font-bold text-emerald-500">~131 bits (Strong)</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         MODAL: CONFIRMATION DIALOG (Replaces browser confirm())
+    ====================================================================== -->
+    <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-sm w-full p-6 shadow-2xl">
+            <div class="flex items-center gap-3 text-rose-500 mb-3">
+                <div class="w-10 h-10 rounded-xl bg-rose-500/10 flex items-center justify-center">
+                    <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+                </div>
+                <h3 id="confirm-title" class="text-lg font-bold text-slate-900 dark:text-white">Confirm Action</h3>
+            </div>
+            <p id="confirm-message" class="text-sm text-slate-600 dark:text-slate-300 mb-6 leading-relaxed"></p>
+            <div class="flex justify-end gap-2">
+                <button onclick="closeConfirmModal()" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-sm font-medium">Cancel</button>
+                <button id="confirm-action-btn" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold">Confirm</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         APPLICATION JAVASCRIPT & WEB CRYPTO ENGINE
+    ====================================================================== -->
+    <script>
+        /**
+         * Storage Keys & Global Application State
+         */
+        const STORAGE_KEYS = {
+            MASTER_HASH: 'vg_master_sha256',
+            VAULT_DATA: 'vg_encrypted_vault',
+            THEME: 'vg_theme'
+        };
+
+        let appState = {
+            isUnlocked: false,
+            isDemoMode: false,
+            masterPassword: null, // Kept in memory only while unlocked for AES-GCM encryption
+            credentials: [],
+            activeCategory: 'All',
+            healthFilter: null, // 'weak' | 'reused' | null
+            revealedIds: new Set(),
+            clipboardInterval: null,
+            pendingImportItems: [],
+            pendingImportSource: ''
+        };
+
+        /**
+         * Initialization on DOM Load
+         */
+        document.addEventListener('DOMContentLoaded', () => {
+            initTheme();
+            checkVaultStatus();
+            lucide.createIcons();
+            generatePasswordUI();
+            setupImportDropzone();
+        });
+
+        /**
+         * Theme Management (Dark / Light Mode)
+         */
+        function initTheme() {
+            const savedTheme = localStorage.getItem(STORAGE_KEYS.THEME) || 'dark';
+            if (savedTheme === 'dark') {
+                document.documentElement.classList.add('dark');
+            } else {
+                document.documentElement.classList.remove('dark');
+            }
+        }
+
+        function toggleTheme() {
+            const isDark = document.documentElement.classList.toggle('dark');
+            localStorage.setItem(STORAGE_KEYS.THEME, isDark ? 'dark' : 'light');
+            lucide.createIcons();
+        }
+
+        /**
+         * Web Crypto API Helpers (SHA-256 & PBKDF2 + AES-GCM 256-bit)
+         */
+        async function hashSHA256(text) {
+            const encoder = new TextEncoder();
+            const data = encoder.encode(text);
+            const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+            return Array.from(new Uint8Array(hashBuffer))
+                .map(b => b.toString(16).padStart(2, '0'))
+                .join('');
+        }
+
+        async function deriveAESKey(password, salt) {
+            const encoder = new TextEncoder();
+            const keyMaterial = await crypto.subtle.importKey(
+                'raw',
+                encoder.encode(password),
+                { name: 'PBKDF2' },
+                false,
+                ['deriveKey']
+            );
+            return crypto.subtle.deriveKey(
+                {
+                    name: 'PBKDF2',
+                    salt: salt,
+                    iterations: 150000,
+                    hash: 'SHA-256'
+                },
+                keyMaterial,
+                { name: 'AES-GCM', length: 256 },
+                false,
+                ['encrypt', 'decrypt']
+            );
+        }
+
+        function bufferToBase64(buffer) {
+            const bytes = new Uint8Array(buffer);
+            let binary = '';
+            for (let i = 0; i < bytes.byteLength; i++) {
+                binary += String.fromCharCode(bytes[i]);
+            }
+            return btoa(binary);
+        }
+
+        function base64ToBuffer(base64) {
+            const binary = atob(base64);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) {
+                bytes[i] = binary.charCodeAt(i);
+            }
+            return bytes;
+        }
+
+        async function encryptVaultData(dataObj, password) {
+            const salt = crypto.getRandomValues(new Uint8Array(16));
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            const key = await deriveAESKey(password, salt);
+            const encoder = new TextEncoder();
+            const encodedData = encoder.encode(JSON.stringify(dataObj));
+
+            const ciphertext = await crypto.subtle.encrypt(
+                { name: 'AES-GCM', iv: iv },
+                key,
+                encodedData
+            );
+
+            return {
+                v: 1,
+                salt: bufferToBase64(salt),
+                iv: bufferToBase64(iv),
+                ciphertext: bufferToBase64(ciphertext)
+            };
+        }
+
+        async function decryptVaultData(encryptedPayload, password) {
+            const salt = base64ToBuffer(encryptedPayload.salt);
+            const iv = base64ToBuffer(encryptedPayload.iv);
+            const ciphertext = base64ToBuffer(encryptedPayload.ciphertext);
+            const key = await deriveAESKey(password, salt);
+
+            const decryptedBuffer = await crypto.subtle.decrypt(
+                { name: 'AES-GCM', iv: iv },
+                key,
+                ciphertext
+            );
+
+            const decoder = new TextDecoder();
+            return JSON.parse(decoder.decode(decryptedBuffer));
+        }
+
+        /**
+         * Authentication, Setup, Lock & Demo Mode
+         */
+        function checkVaultStatus() {
+            const existingHash = localStorage.getItem(STORAGE_KEYS.MASTER_HASH);
+            const setupForm = document.getElementById('setup-form');
+            const unlockForm = document.getElementById('unlock-form');
+
+            if (existingHash) {
+                setupForm.classList.add('hidden');
+                unlockForm.classList.remove('hidden');
+            } else {
+                unlockForm.classList.add('hidden');
+                setupForm.classList.remove('hidden');
+            }
+        }
+
+        document.getElementById('setup-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const pw = document.getElementById('setup-password').value;
+            const confirmPw = document.getElementById('setup-password-confirm').value;
+
+            if (pw !== confirmPw) {
+                showToast('Master passwords do not match.', 'error');
+                return;
+            }
+
+            try {
+                const masterHash = await hashSHA256(pw);
+                localStorage.setItem(STORAGE_KEYS.MASTER_HASH, masterHash);
+
+                appState.masterPassword = pw;
+                appState.isDemoMode = false;
+                appState.credentials = [];
+
+                await saveVaultToStorage();
+                unlockDashboard();
+                showToast('Encrypted vault created and unlocked!', 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('Error initializing cryptographic vault.', 'error');
+            }
+        });
+
+        document.getElementById('unlock-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const pw = document.getElementById('unlock-password').value;
+            const storedHash = localStorage.getItem(STORAGE_KEYS.MASTER_HASH);
+
+            try {
+                const enteredHash = await hashSHA256(pw);
+                if (enteredHash !== storedHash) {
+                    showToast('Incorrect Master Password.', 'error');
+                    return;
+                }
+
+                const rawVault = localStorage.getItem(STORAGE_KEYS.VAULT_DATA);
+                if (rawVault) {
+                    const parsedPayload = JSON.parse(rawVault);
+                    appState.credentials = await decryptVaultData(parsedPayload, pw);
+                } else {
+                    appState.credentials = [];
+                }
+
+                appState.masterPassword = pw;
+                appState.isDemoMode = false;
+                document.getElementById('unlock-password').value = '';
+                unlockDashboard();
+                showToast('Vault decrypted successfully.', 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('Decryption failed. Data may be corrupted or password invalid.', 'error');
+            }
+        });
+
+        function enterDemoMode() {
+            appState.isDemoMode = true;
+            appState.masterPassword = 'demo-master-password-2026';
+            appState.credentials = [
+                {
+                    id: crypto.randomUUID(),
+                    title: 'GitHub Enterprise',
+                    username: 'alex.dev@acme.io',
+                    password: 'Kx9#mP2$vL8@qR5!zW3&',
+                    url: 'https://github.com',
+                    category: 'Work',
+                    notes: 'SSH key passphrase stored in YubiKey slot 2.',
+                    updatedAt: Date.now() - 86400000 * 2
+                },
+                {
+                    id: crypto.randomUUID(),
+                    title: 'Chase Sapphire Banking',
+                    username: 'alex_morgan99',
+                    password: 'Tr7@bN4!pQ9#wE2$mX6%',
+                    url: 'https://chase.com',
+                    category: 'Finance',
+                    notes: 'Routing: 021000021 | Verbal PIN: 4829',
+                    updatedAt: Date.now() - 86400000 * 5
+                },
+                {
+                    id: crypto.randomUUID(),
+                    title: 'Personal Gmail',
+                    username: 'alex.morgan@gmail.com',
+                    password: 'summer2024',
+                    url: 'https://mail.google.com',
+                    category: 'Personal',
+                    notes: 'Weak password example—update via generator!',
+                    updatedAt: Date.now() - 86400000 * 14
+                },
+                {
+                    id: crypto.randomUUID(),
+                    title: 'Reddit Account',
+                    username: 'u/cyber_nomad',
+                    password: 'summer2024',
+                    url: 'https://reddit.com',
+                    category: 'Social',
+                    notes: 'Reused password example flagged by security health check.',
+                    updatedAt: Date.now() - 86400000 * 30
+                },
+                {
+                    id: crypto.randomUUID(),
+                    title: 'AWS Root Console',
+                    username: 'aws-admin@acme.io',
+                    password: '9fG!2kL@8mP#4vX$7zQ%',
+                    url: 'https://console.aws.amazon.com',
+                    category: 'Work',
+                    notes: 'Hardware MFA token required for login.',
+                    updatedAt: Date.now() - 86400000 * 1
+                }
+            ];
+
+            unlockDashboard();
+            showToast('Entered Interactive Demo Mode (In-Memory Only).', 'info');
+        }
+
+        function unlockDashboard() {
+            appState.isUnlocked = true;
+            document.getElementById('auth-view').classList.add('hidden');
+            document.getElementById('dashboard-view').classList.remove('hidden');
+
+            const demoBadge = document.getElementById('demo-badge');
+            if (appState.isDemoMode) {
+                demoBadge.classList.remove('hidden');
+            } else {
+                demoBadge.classList.add('hidden');
+            }
+
+            refreshDashboard();
+        }
+
+        function lockVault() {
+            appState.isUnlocked = false;
+            appState.masterPassword = null;
+            appState.credentials = [];
+            appState.revealedIds.clear();
+            appState.healthFilter = null;
+            clearClipboardNow();
+
+            document.getElementById('dashboard-view').classList.add('hidden');
+            document.getElementById('auth-view').classList.remove('hidden');
+            checkVaultStatus();
+            showToast('Vault locked and memory cleared.', 'info');
+        }
+
+        function openResetModal() {
+            openConfirmModal(
+                'Reset & Wipe Local Vault?',
+                'This will permanently delete your Master Password and all encrypted credentials stored in this browser. Make sure you have exported a backup first.',
+                () => {
+                    localStorage.removeItem(STORAGE_KEYS.MASTER_HASH);
+                    localStorage.removeItem(STORAGE_KEYS.VAULT_DATA);
+                    checkVaultStatus();
+                    showToast('Local vault wiped clean.', 'success');
+                }
+            );
+        }
+
+        async function saveVaultToStorage() {
+            if (appState.isDemoMode || !appState.masterPassword) return;
+            const encryptedPackage = await encryptVaultData(appState.credentials, appState.masterPassword);
+            localStorage.setItem(STORAGE_KEYS.VAULT_DATA, JSON.stringify(encryptedPackage));
+        }
+
+        /**
+         * Security Health & Password Strength Analytics
+         */
+        function evaluatePasswordStrength(pw) {
+            if (!pw) return { score: 0, label: 'Empty', color: 'bg-slate-400', isWeak: true };
+            let score = 0;
+            if (pw.length >= 8) score += 20;
+            if (pw.length >= 12) score += 20;
+            if (pw.length >= 16) score += 15;
+            if (/[a-z]/.test(pw)) score += 10;
+            if (/[A-Z]/.test(pw)) score += 10;
+            if (/[0-9]/.test(pw)) score += 10;
+            if (/[^a-zA-Z0-9]/.test(pw)) score += 15;
+
+            if (score < 50) return { score, label: 'Weak', color: 'bg-rose-500', isWeak: true };
+            if (score < 80) return { score, label: 'Moderate', color: 'bg-amber-500', isWeak: false };
+            return { score: 100, label: 'Strong', color: 'bg-emerald-500', isWeak: false };
+        }
+
+        function getPasswordFrequencyMap() {
+            const freq = {};
+            appState.credentials.forEach(item => {
+                freq[item.password] = (freq[item.password] || 0) + 1;
+            });
+            return freq;
+        }
+
+        function updateHealthStats() {
+            const total = appState.credentials.length;
+            const freqMap = getPasswordFrequencyMap();
+
+            let weakCount = 0;
+            let reusedCount = 0;
+
+            appState.credentials.forEach(item => {
+                if (evaluatePasswordStrength(item.password).isWeak) weakCount++;
+                if (freqMap[item.password] > 1) reusedCount++;
+            });
+
+            let healthScore = 100;
+            if (total > 0) {
+                const penalty = ((weakCount * 15) + (reusedCount * 20)) / total;
+                healthScore = Math.max(0, Math.min(100, Math.round(100 - penalty)));
+            }
+
+            document.getElementById('stat-total').textContent = total;
+            document.getElementById('stat-weak').textContent = weakCount;
+            document.getElementById('stat-reused').textContent = reusedCount;
+
+            const scoreEl = document.getElementById('stat-score');
+            scoreEl.textContent = `${healthScore}%`;
+            scoreEl.className = `text-2xl font-bold mt-1 ${
+                healthScore >= 80 ? 'text-emerald-500' : healthScore >= 50 ? 'text-amber-500' : 'text-rose-500'
+            }`;
+        }
+
+        /**
+         * Filtering & Rendering Credentials Grid
+         */
+        function refreshDashboard() {
+            updateHealthStats();
+            renderCredentials();
+        }
+
+        function setCategory(category) {
+            appState.activeCategory = category;
+            document.querySelectorAll('.cat-pill').forEach(btn => {
+                if (btn.dataset.cat === category) {
+                    btn.className = 'cat-pill active px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all bg-indigo-600 text-white';
+                } else {
+                    btn.className = 'cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700';
+                }
+            });
+            renderCredentials();
+        }
+
+        function filterByHealth(type) {
+            appState.healthFilter = type;
+            const badge = document.getElementById('health-filter-badge');
+            const label = document.getElementById('health-filter-label');
+            badge.classList.remove('hidden');
+            label.textContent = type === 'weak' ? 'Showing Weak Passwords' : 'Showing Reused Passwords';
+            renderCredentials();
+        }
+
+        function clearHealthFilter() {
+            appState.healthFilter = null;
+            document.getElementById('health-filter-badge').classList.add('hidden');
+            renderCredentials();
+        }
+
+        function renderCredentials() {
+            const grid = document.getElementById('credentials-grid');
+            const emptyState = document.getElementById('empty-state');
+            const query = document.getElementById('search-input').value.trim().toLowerCase();
+            const freqMap = getPasswordFrequencyMap();
+
+            const filtered = appState.credentials.filter(item => {
+                const matchesCat = appState.activeCategory === 'All' || item.category === appState.activeCategory;
+                const matchesQuery = !query ||
+                    item.title.toLowerCase().includes(query) ||
+                    item.username.toLowerCase().includes(query) ||
+                    (item.url && item.url.toLowerCase().includes(query));
+
+                let matchesHealth = true;
+                if (appState.healthFilter === 'weak') {
+                    matchesHealth = evaluatePasswordStrength(item.password).isWeak;
+                } else if (appState.healthFilter === 'reused') {
+                    matchesHealth = freqMap[item.password] > 1;
+                }
+
+                return matchesCat && matchesQuery && matchesHealth;
+            });
+
+            if (filtered.length === 0) {
+                grid.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                lucide.createIcons();
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+
+            const categoryColors = {
+                Work: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20',
+                Personal: 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20',
+                Finance: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20',
+                Social: 'bg-pink-500/10 text-pink-600 dark:text-pink-400 border-pink-500/20',
+                Other: 'bg-slate-500/10 text-slate-600 dark:text-slate-400 border-slate-500/20'
+            };
+
+            grid.innerHTML = filtered.map(item => {
+                const isRevealed = appState.revealedIds.has(item.id);
+                const strength = evaluatePasswordStrength(item.password);
+                const isReused = freqMap[item.password] > 1;
+                const badgeClass = categoryColors[item.category] || categoryColors.Other;
+                const initials = item.title.slice(0, 2).toUpperCase();
+
+                return `
+                <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md hover:border-indigo-500/40 transition-all flex flex-col justify-between gap-4">
+                    <div>
+                        <!-- Card Header -->
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 text-white font-bold text-sm flex items-center justify-center shrink-0 shadow-sm">
+                                    ${escapeHTML(initials)}
+                                </div>
+                                <div class="min-w-0">
+                                    <h3 class="font-bold text-base truncate">${escapeHTML(item.title)}</h3>
+                                    ${item.url ? `
+                                        <a href="${escapeHTML(item.url)}" target="_blank" rel="noopener noreferrer" class="text-xs text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 truncate">
+                                            <span class="truncate">${escapeHTML(item.url.replace(/^https?:\/\//, ''))}</span>
+                                            <i data-lucide="external-link" class="w-3 h-3 shrink-0"></i>
+                                        </a>
+                                    ` : `<span class="text-xs text-slate-400">No URL saved</span>`}
+                                </div>
+                            </div>
+                            <span class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${badgeClass} shrink-0">
+                                ${escapeHTML(item.category)}
+                            </span>
+                        </div>
+
+                        <!-- Security Warnings -->
+                        ${(strength.isWeak || isReused) ? `
+                            <div class="flex flex-wrap gap-1.5 mt-3">
+                                ${strength.isWeak ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400"><i data-lucide="alert-circle" class="w-3 h-3"></i> Weak Password</span>` : ''}
+                                ${isReused ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-rose-500/10 text-rose-600 dark:text-rose-400"><i data-lucide="copy" class="w-3 h-3"></i> Reused Password</span>` : ''}
+                            </div>
+                        ` : ''}
+
+                        <!-- Username & Password Fields -->
+                        <div class="mt-4 space-y-2.5">
+                            <!-- Username Row -->
+                            <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800">
+                                <div class="min-w-0 pr-2">
+                                    <span class="block text-[10px] uppercase font-semibold text-slate-400">Username</span>
+                                    <span class="text-xs font-medium truncate block">${escapeHTML(item.username)}</span>
+                                </div>
+                                <button onclick="copyToClipboard('${escapeJSString(item.username)}', 'Username')" class="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors" title="Copy Username">
+                                    <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+
+                            <!-- Password Row -->
+                            <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800">
+                                <div class="min-w-0 pr-2">
+                                    <span class="block text-[10px] uppercase font-semibold text-slate-400">Password</span>
+                                    <span class="text-xs font-mono truncate block ${isRevealed ? 'text-slate-900 dark:text-slate-100' : 'text-slate-400 tracking-widest'}">
+                                        ${isRevealed ? escapeHTML(item.password) : '••••••••••••'}
+                                    </span>
+                                </div>
+                                <div class="flex items-center gap-1 shrink-0">
+                                    <button onclick="toggleRevealEntry('${item.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors" title="${isRevealed ? 'Hide' : 'Reveal'}">
+                                        <i data-lucide="${isRevealed ? 'eye-off' : 'eye'}" class="w-3.5 h-3.5"></i>
+                                    </button>
+                                    <button onclick="copyToClipboard('${escapeJSString(item.password)}', 'Password')" class="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors" title="Copy Password">
+                                        <i data-lucide="key" class="w-3.5 h-3.5"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Notes Preview -->
+                        ${item.notes ? `
+                            <p class="mt-3 text-xs text-slate-500 dark:text-slate-400 bg-slate-50/50 dark:bg-slate-950/40 p-2.5 rounded-xl border border-slate-200/50 dark:border-slate-800/60 line-clamp-2">
+                                ${escapeHTML(item.notes)}
+                            </p>
+                        ` : ''}
+                    </div>
+
+                    <!-- Card Footer Actions -->
+                    <div class="pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
+                        <span>Updated ${formatRelativeDate(item.updatedAt)}</span>
+                        <div class="flex items-center gap-1">
+                            <button onclick="openEntryModal('${item.id}')" class="px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium transition-colors flex items-center gap-1">
+                                <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                                <span>Edit</span>
+                            </button>
+                            <button onclick="deleteCredential('${item.id}')" class="p-1.5 rounded-lg hover:bg-rose-500/10 text-slate-400 hover:text-rose-500 transition-colors" title="Delete">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        function toggleRevealEntry(id) {
+            if (appState.revealedIds.has(id)) {
+                appState.revealedIds.delete(id);
+            } else {
+                appState.revealedIds.add(id);
+            }
+            renderCredentials();
+        }
+
+        /**
+         * Add / Edit / Delete Credential Modal Logic
+         */
+        function openEntryModal(editId = null) {
+            const modal = document.getElementById('entry-modal');
+            const titleEl = document.getElementById('entry-modal-title');
+            const form = document.getElementById('entry-form');
+            form.reset();
+
+            if (editId) {
+                const entry = appState.credentials.find(c => c.id === editId);
+                if (!entry) return;
+                titleEl.textContent = 'Edit Credential';
+                document.getElementById('entry-id').value = entry.id;
+                document.getElementById('entry-title').value = entry.title;
+                document.getElementById('entry-category').value = entry.category;
+                document.getElementById('entry-username').value = entry.username;
+                document.getElementById('entry-password').value = entry.password;
+                document.getElementById('entry-url').value = entry.url || '';
+                document.getElementById('entry-notes').value = entry.notes || '';
+            } else {
+                titleEl.textContent = 'Add New Credential';
+                document.getElementById('entry-id').value = '';
+            }
+
+            updateEntryStrengthMeter();
+            modal.classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeEntryModal() {
+            document.getElementById('entry-modal').classList.add('hidden');
+        }
+
+        function updateEntryStrengthMeter() {
+            const pw = document.getElementById('entry-password').value;
+            const bar = document.getElementById('entry-strength-bar');
+            const label = document.getElementById('entry-strength-label');
+            const result = evaluatePasswordStrength(pw);
+
+            bar.style.width = `${result.score}%`;
+            bar.className = `h-full transition-all duration-300 ${result.color}`;
+            label.textContent = result.label;
+        }
+
+        function fillGeneratedPassword() {
+            const newPw = generateCryptographicPassword(20, true, true, true, true);
+            const input = document.getElementById('entry-password');
+            input.value = newPw;
+            input.type = 'text';
+            updateEntryStrengthMeter();
+        }
+
+        async function saveCredentialEntry(e) {
+            e.preventDefault();
+            const id = document.getElementById('entry-id').value;
+            const newEntry = {
+                id: id || crypto.randomUUID(),
+                title: document.getElementById('entry-title').value.trim(),
+                category: document.getElementById('entry-category').value,
+                username: document.getElementById('entry-username').value.trim(),
+                password: document.getElementById('entry-password').value,
+                url: document.getElementById('entry-url').value.trim(),
+                notes: document.getElementById('entry-notes').value.trim(),
+                updatedAt: Date.now()
+            };
+
+            if (id) {
+                const idx = appState.credentials.findIndex(c => c.id === id);
+                if (idx !== -1) appState.credentials[idx] = newEntry;
+                showToast('Credential updated and encrypted.', 'success');
+            } else {
+                appState.credentials.unshift(newEntry);
+                showToast('New credential encrypted and saved.', 'success');
+            }
+
+            await saveVaultToStorage();
+            closeEntryModal();
+            refreshDashboard();
+        }
+
+        function deleteCredential(id) {
+            const target = appState.credentials.find(c => c.id === id);
+            if (!target) return;
+
+            openConfirmModal(
+                'Delete Credential?',
+                `Are you sure you want to permanently remove "${target.title}" from your vault?`,
+                async () => {
+                    appState.credentials = appState.credentials.filter(c => c.id !== id);
+                    appState.revealedIds.delete(id);
+                    await saveVaultToStorage();
+                    refreshDashboard();
+                    showToast('Credential deleted.', 'info');
+                }
+            );
+        }
+
+        /**
+         * Cryptographic Password Generator (CSPRNG)
+         */
+        function openGeneratorModal() {
+            generatePasswordUI();
+            document.getElementById('generator-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeGeneratorModal() {
+            document.getElementById('generator-modal').classList.add('hidden');
+        }
+
+        function generateCryptographicPassword(length, upper, lower, numbers, symbols) {
+            const sets = {
+                upper: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+                lower: 'abcdefghijklmnopqrstuvwxyz',
+                numbers: '0123456789',
+                symbols: '!@#$%^&*()_+-=[]{}|;:,.<>?'
+            };
+
+            let pool = '';
+            const guaranteed = [];
+
+            if (upper) { pool += sets.upper; guaranteed.push(sets.upper); }
+            if (lower) { pool += sets.lower; guaranteed.push(sets.lower); }
+            if (numbers) { pool += sets.numbers; guaranteed.push(sets.numbers); }
+            if (symbols) { pool += sets.symbols; guaranteed.push(sets.symbols); }
+
+            if (!pool) {
+                pool = sets.lower + sets.numbers;
+                guaranteed.push(sets.lower);
+            }
+
+            const randomValues = new Uint32Array(length);
+            crypto.getRandomValues(randomValues);
+
+            const chars = [];
+            for (let i = 0; i < length; i++) {
+                chars.push(pool[randomValues[i] % pool.length]);
+            }
+
+            // Ensure at least one character from each selected character class
+            guaranteed.forEach((charSet, idx) => {
+                if (idx < length) {
+                    const r = new Uint32Array(1);
+                    crypto.getRandomValues(r);
+                    chars[idx] = charSet[r[0] % charSet.length];
+                }
+            });
+
+            // Fisher-Yates shuffle with CSPRNG
+            for (let i = chars.length - 1; i > 0; i--) {
+                const r = new Uint32Array(1);
+                crypto.getRandomValues(r);
+                const j = r[0] % (i + 1);
+                [chars[i], chars[j]] = [chars[j], chars[i]];
+            }
+
+            return chars.join('');
+        }
+
+        function generatePasswordUI() {
+            const length = parseInt(document.getElementById('gen-length').value, 10);
+            const upper = document.getElementById('gen-upper').checked;
+            const lower = document.getElementById('gen-lower').checked;
+            const numbers = document.getElementById('gen-numbers').checked;
+            const symbols = document.getElementById('gen-symbols').checked;
+
+            const pw = generateCryptographicPassword(length, upper, lower, numbers, symbols);
+            document.getElementById('gen-output').textContent = pw;
+
+            let poolSize = 0;
+            if (upper) poolSize += 26;
+            if (lower) poolSize += 26;
+            if (numbers) poolSize += 10;
+            if (symbols) poolSize += 26;
+            if (poolSize === 0) poolSize = 36;
+
+            const entropy = Math.round(length * Math.log2(poolSize));
+            const entropyEl = document.getElementById('gen-entropy');
+            entropyEl.textContent = `~${entropy} bits (${entropy >= 80 ? 'Very Strong' : entropy >= 60 ? 'Strong' : 'Moderate'})`;
+        }
+
+        function copyGeneratedPassword() {
+            const pw = document.getElementById('gen-output').textContent;
+            copyToClipboard(pw, 'Generated password');
+        }
+
+        /**
+         * Clipboard Management with Auto-Clear Security Timer
+         */
+        function copyToClipboard(text, label = 'Item') {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                showToast(`${label} copied to clipboard.`, 'success');
+                startClipboardAutoClear();
+            } catch (err) {
+                showToast('Failed to copy to clipboard.', 'error');
+            } finally {
+                document.body.removeChild(textarea);
+            }
+        }
+
+        function startClipboardAutoClear() {
+            const seconds = parseInt(document.getElementById('autoclear-select').value, 10);
+            if (!seconds || seconds <= 0) return;
+
+            if (appState.clipboardInterval) clearInterval(appState.clipboardInterval);
+
+            let remaining = seconds;
+            const banner = document.getElementById('clipboard-banner');
+            const timerEl = document.getElementById('clipboard-timer');
+
+            timerEl.textContent = remaining;
+            banner.classList.remove('hidden');
+
+            appState.clipboardInterval = setInterval(() => {
+                remaining--;
+                timerEl.textContent = remaining;
+                if (remaining <= 0) {
+                    clearClipboardNow();
+                }
+            }, 1000);
+        }
+
+        function clearClipboardNow() {
+            if (appState.clipboardInterval) {
+                clearInterval(appState.clipboardInterval);
+                appState.clipboardInterval = null;
+            }
+            document.getElementById('clipboard-banner').classList.add('hidden');
+
+            // Overwrite clipboard with blank space
+            const textarea = document.createElement('textarea');
+            textarea.value = ' ';
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+            } catch (_) {}
+            document.body.removeChild(textarea);
+        }
+
+        /**
+         * Unified Import / Export Hub (JSON, CSV, TXT)
+         */
+        function openImportExportModal(defaultTab = 'export') {
+            resetImportPreview();
+            switchImportExportTab(defaultTab);
+            document.getElementById('import-export-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeImportExportModal() {
+            document.getElementById('import-export-modal').classList.add('hidden');
+            resetImportPreview();
+        }
+
+        function switchImportExportTab(tab) {
+            const exportBtn = document.getElementById('tab-btn-export');
+            const importBtn = document.getElementById('tab-btn-import');
+            const exportPanel = document.getElementById('panel-export');
+            const importPanel = document.getElementById('panel-import');
+
+            const activeClass = 'py-2 px-4 rounded-lg text-sm font-semibold transition-all bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-sm flex items-center justify-center gap-2';
+            const inactiveClass = 'py-2 px-4 rounded-lg text-sm font-semibold transition-all text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center gap-2';
+
+            if (tab === 'export') {
+                exportBtn.className = activeClass;
+                importBtn.className = inactiveClass;
+                exportPanel.classList.remove('hidden');
+                importPanel.classList.add('hidden');
+            } else {
+                importBtn.className = activeClass;
+                exportBtn.className = inactiveClass;
+                importPanel.classList.remove('hidden');
+                exportPanel.classList.add('hidden');
+            }
+            lucide.createIcons();
+        }
+
+        function setupImportDropzone() {
+            const dropzone = document.getElementById('import-dropzone');
+            if (!dropzone) return;
+
+            ['dragenter', 'dragover'].forEach(evtName => {
+                dropzone.addEventListener(evtName, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropzone.classList.add('border-indigo-500', 'bg-indigo-500/5');
+                });
+            });
+
+            ['dragleave', 'drop'].forEach(evtName => {
+                dropzone.addEventListener(evtName, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropzone.classList.remove('border-indigo-500', 'bg-indigo-500/5');
+                });
+            });
+
+            dropzone.addEventListener('drop', (e) => {
+                const file = e.dataTransfer?.files?.[0];
+                if (file) processImportFile(file);
+            });
+        }
+
+        function triggerFileDownload(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function getExportTimestamp() {
+            return new Date().toISOString().slice(0, 10);
+        }
+
+        /**
+         * Export: Encrypted JSON Backup
+         */
+        async function exportVault() {
+            if (!appState.masterPassword) return;
+            try {
+                const encryptedPayload = await encryptVaultData(appState.credentials, appState.masterPassword);
+                const backupObj = {
+                    app: 'VaultGuard',
+                    exportedAt: new Date().toISOString(),
+                    itemCount: appState.credentials.length,
+                    payload: encryptedPayload
+                };
+                const blob = new Blob([JSON.stringify(backupObj, null, 2)], { type: 'application/json' });
+                triggerFileDownload(blob, `vaultguard-encrypted-backup-${getExportTimestamp()}.json`);
+                showToast(`Exported ${appState.credentials.length} encrypted credentials (.json).`, 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('Failed to export encrypted JSON backup.', 'error');
+            }
+        }
+
+        /**
+         * Export: RFC-4180 Compliant CSV Spreadsheet
+         */
+        function escapeCSVField(val) {
+            const str = val == null ? '' : String(val);
+            if (/[",\r\n]/.test(str)) {
+                return `"${str.replace(/"/g, '""')}"`;
+            }
+            return str;
+        }
+
+        function exportCSV() {
+            if (appState.credentials.length === 0) {
+                showToast('Your vault is empty—nothing to export.', 'warning');
+                return;
+            }
+            const headers = ['Title', 'Username', 'Password', 'URL', 'Category', 'Notes'];
+            const rows = appState.credentials.map(item => [
+                escapeCSVField(item.title),
+                escapeCSVField(item.username),
+                escapeCSVField(item.password),
+                escapeCSVField(item.url || ''),
+                escapeCSVField(item.category || 'Personal'),
+                escapeCSVField(item.notes || '')
+            ].join(','));
+
+            // Include UTF-8 BOM (\uFEFF) so Excel opens special characters cleanly
+            const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            triggerFileDownload(blob, `vaultguard-export-${getExportTimestamp()}.csv`);
+            showToast(`Exported ${appState.credentials.length} credentials to CSV.`, 'success');
+        }
+
+        /**
+         * Export: Human-Readable Plaintext TXT
+         */
+        function exportTXT() {
+            if (appState.credentials.length === 0) {
+                showToast('Your vault is empty—nothing to export.', 'warning');
+                return;
+            }
+            const headerBanner = [
+                '============================================================',
+                `VAULTGUARD PASSWORD EXPORT (${new Date().toLocaleString()})`,
+                `Total Credentials: ${appState.credentials.length}`,
+                'SECURITY NOTICE: Keep this file in a secure offline location.',
+                '============================================================',
+                ''
+            ].join('\n');
+
+            const blocks = appState.credentials.map(item => {
+                const lines = [
+                    `Title: ${item.title || 'Untitled'}`,
+                    `Username: ${item.username || ''}`,
+                    `Password: ${item.password || ''}`,
+                    `URL: ${item.url || ''}`,
+                    `Category: ${item.category || 'Personal'}`
+                ];
+                if (item.notes) {
+                    lines.push(`Notes: ${item.notes.replace(/\r?\n/g, ' | ')}`);
+                }
+                return lines.join('\n');
+            });
+
+            const txtContent = headerBanner + blocks.join('\n\n---\n\n') + '\n';
+            const blob = new Blob([txtContent], { type: 'text/plain;charset=utf-8;' });
+            triggerFileDownload(blob, `vaultguard-export-${getExportTimestamp()}.txt`);
+            showToast(`Exported ${appState.credentials.length} credentials to TXT.`, 'success');
+        }
+
+        /**
+         * Import Handlers (JSON, CSV, TXT)
+         */
+        function handleUnifiedFileSelect(event) {
+            const file = event.target.files?.[0];
+            if (file) processImportFile(file);
+            event.target.value = '';
+        }
+
+        async function processImportFile(file) {
+            const fileName = file.name.toLowerCase();
+            try {
+                const text = await file.text();
+
+                if (fileName.endsWith('.json')) {
+                    await handleJSONBackupImport(text, file.name);
+                    return;
+                }
+
+                let parsedItems = [];
+                if (fileName.endsWith('.csv')) {
+                    parsedItems = parseCSVToCredentials(text);
+                } else {
+                    // .txt or fallback text parsing (supports both labeled blocks and pipe/tab lines, or CSV if comma-structured)
+                    parsedItems = parseTXTToCredentials(text);
+                    if (parsedItems.length === 0 && text.includes(',')) {
+                        parsedItems = parseCSVToCredentials(text);
+                    }
+                }
+
+                if (parsedItems.length === 0) {
+                    showToast('No valid credentials could be detected in this file.', 'error');
+                    return;
+                }
+
+                appState.pendingImportItems = parsedItems;
+                appState.pendingImportSource = file.name;
+                renderImportPreview();
+            } catch (err) {
+                console.error(err);
+                showToast('Failed to read or parse the selected file.', 'error');
+            }
+        }
+
+        async function handleJSONBackupImport(rawText, fileName) {
+            try {
+                const parsed = JSON.parse(rawText);
+                const payload = parsed.payload || parsed;
+                if (!payload.salt || !payload.iv || !payload.ciphertext) {
+                    showToast('Invalid VaultGuard JSON backup format.', 'error');
+                    return;
+                }
+
+                const decryptedList = await decryptVaultData(payload, appState.masterPassword);
+                if (!Array.isArray(decryptedList)) {
+                    showToast('Decrypted backup did not contain a valid credential list.', 'error');
+                    return;
+                }
+
+                appState.pendingImportItems = decryptedList.map(normalizeCredentialObject);
+                appState.pendingImportSource = `${fileName} (Encrypted JSON)`;
+                renderImportPreview();
+            } catch (err) {
+                console.error(err);
+                showToast('Could not decrypt JSON backup. Ensure it matches your current Master Password.', 'error');
+            }
+        }
+
+        /**
+         * RFC-4180 CSV Parser with Smart Header Mapping (Chrome, Bitwarden, 1Password, VaultGuard)
+         */
+        function parseCSVToCredentials(csvText) {
+            const cleanText = csvText.replace(/^\uFEFF/, '');
+            const rows = [];
+            let currentRow = [];
+            let currentField = '';
+            let inQuotes = false;
+
+            for (let i = 0; i < cleanText.length; i++) {
+                const ch = cleanText[i];
+                const next = cleanText[i + 1];
+
+                if (inQuotes) {
+                    if (ch === '"' && next === '"') {
+                        currentField += '"';
+                        i++;
+                    } else if (ch === '"') {
+                        inQuotes = false;
+                    } else {
+                        currentField += ch;
+                    }
+                } else {
+                    if (ch === '"') {
+                        inQuotes = true;
+                    } else if (ch === ',') {
+                        currentRow.push(currentField);
+                        currentField = '';
+                    } else if (ch === '\r' && next === '\n') {
+                        currentRow.push(currentField);
+                        rows.push(currentRow);
+                        currentRow = [];
+                        currentField = '';
+                        i++;
+                    } else if (ch === '\n' || ch === '\r') {
+                        currentRow.push(currentField);
+                        rows.push(currentRow);
+                        currentRow = [];
+                        currentField = '';
+                    } else {
+                        currentField += ch;
+                    }
+                }
+            }
+            if (currentField.length > 0 || currentRow.length > 0) {
+                currentRow.push(currentField);
+                rows.push(currentRow);
+            }
+
+            const nonEmptyRows = rows.filter(r => r.some(cell => cell.trim() !== ''));
+            if (nonEmptyRows.length === 0) return [];
+
+            const firstRowLower = nonEmptyRows[0].map(h => h.trim().toLowerCase());
+            const headerAliases = {
+                title: ['title', 'name', 'service', 'account', 'site', 'website_name'],
+                username: ['username', 'user', 'email', 'login', 'login_username', 'account_name'],
+                password: ['password', 'pass', 'pwd', 'login_password', 'secret'],
+                url: ['url', 'uri', 'website', 'login_uri', 'web_address', 'link'],
+                category: ['category', 'folder', 'group', 'tag', 'type'],
+                notes: ['notes', 'note', 'comment', 'comments', 'extra', 'description']
+            };
+
+            const colMap = { title: -1, username: -1, password: -1, url: -1, category: -1, notes: -1 };
+            firstRowLower.forEach((colName, idx) => {
+                for (const [field, aliases] of Object.entries(headerAliases)) {
+                    if (colMap[field] === -1 && aliases.includes(colName)) {
+                        colMap[field] = idx;
+                    }
+                }
+            });
+
+            const hasHeader = colMap.password !== -1 || colMap.username !== -1 || colMap.title !== -1;
+            const dataRows = hasHeader ? nonEmptyRows.slice(1) : nonEmptyRows;
+
+            if (!hasHeader) {
+                colMap.title = 0;
+                colMap.username = 1;
+                colMap.password = 2;
+                colMap.url = 3;
+                colMap.category = 4;
+                colMap.notes = 5;
+            }
+
+            return dataRows
+                .map(row => {
+                    const rawObj = {
+                        title: colMap.title !== -1 ? row[colMap.title] : '',
+                        username: colMap.username !== -1 ? row[colMap.username] : '',
+                        password: colMap.password !== -1 ? row[colMap.password] : '',
+                        url: colMap.url !== -1 ? row[colMap.url] : '',
+                        category: colMap.category !== -1 ? row[colMap.category] : 'Personal',
+                        notes: colMap.notes !== -1 ? row[colMap.notes] : ''
+                    };
+                    return normalizeCredentialObject(rawObj);
+                })
+                .filter(item => item.password || item.username || item.title !== 'Imported Credential');
+        }
+
+        /**
+         * TXT Parser (Supports Key:Value Blocks AND Pipe/Tab Delimited Lines)
+         */
+        function parseTXTToCredentials(txtText) {
+            const lines = txtText.replace(/^\uFEFF/, '').split(/\r?\n/);
+            const results = [];
+
+            // Check if file uses Key: Value blocks (e.g., "Title: ...", "Password: ...")
+            const hasKeyValueLabels = lines.some(line =>
+                /^(title|service|name|username|user|email|password|pass|url|website|category|notes)\s*:/i.test(line.trim())
+            );
+
+            if (hasKeyValueLabels) {
+                let current = {};
+                const flushCurrent = () => {
+                    if (current.title || current.username || current.password) {
+                        results.push(normalizeCredentialObject(current));
+                    }
+                    current = {};
+                };
+
+                for (const rawLine of lines) {
+                    const line = rawLine.trim();
+                    if (!line || /^[-=]{3,}$/.test(line)) {
+                        flushCurrent();
+                        continue;
+                    }
+
+                    const match = line.match(/^([a-zA-Z\s_]+?)\s*:\s*(.*)$/);
+                    if (match) {
+                        const key = match[1].trim().toLowerCase();
+                        const val = match[2].trim();
+
+                        if (['title', 'service', 'name', 'account'].includes(key)) current.title = val;
+                        else if (['username', 'user', 'email', 'login'].includes(key)) current.username = val;
+                        else if (['password', 'pass', 'pwd'].includes(key)) current.password = val;
+                        else if (['url', 'website', 'uri', 'link'].includes(key)) current.url = val;
+                        else if (['category', 'folder', 'group'].includes(key)) current.category = val;
+                        else if (['notes', 'note', 'comments'].includes(key)) {
+                            current.notes = current.notes ? `${current.notes}\n${val}` : val;
+                        }
+                    }
+                }
+                flushCurrent();
+                return results;
+            }
+
+            // Fallback: Pipe (|) or Tab (\t) delimited single-line credentials
+            for (const rawLine of lines) {
+                const line = rawLine.trim();
+                if (!line || line.startsWith('#') || /^[-=]{3,}$/.test(line)) continue;
+
+                const delimiter = line.includes('|') ? '|' : (line.includes('\t') ? '\t' : null);
+                if (!delimiter) continue;
+
+                const parts = line.split(delimiter).map(p => p.trim());
+                if (parts.length >= 2) {
+                    // Skip header row if present
+                    if (/^(title|name|service)$/i.test(parts[0]) && /^(username|user|email)$/i.test(parts[1])) {
+                        continue;
+                    }
+                    results.push(normalizeCredentialObject({
+                        title: parts[0] || '',
+                        username: parts[1] || '',
+                        password: parts[2] || '',
+                        url: parts[3] || '',
+                        category: parts[4] || 'Personal',
+                        notes: parts[5] || ''
+                    }));
+                }
+            }
+
+            return results;
+        }
+
+        function normalizeCredentialObject(raw) {
+            const validCategories = ['Work', 'Personal', 'Finance', 'Social', 'Other'];
+            let cat = (raw.category || 'Personal').trim();
+            const matchedCat = validCategories.find(c => c.toLowerCase() === cat.toLowerCase());
+            cat = matchedCat || 'Personal';
+
+            let title = (raw.title || '').trim();
+            const url = (raw.url || '').trim();
+            if (!title && url) {
+                title = url.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0];
+            }
+            if (!title) title = 'Imported Credential';
+
+            return {
+                id: crypto.randomUUID(),
+                title,
+                username: (raw.username || '').trim(),
+                password: raw.password || '',
+                url,
+                category: cat,
+                notes: (raw.notes || '').trim(),
+                updatedAt: raw.updatedAt || Date.now()
+            };
+        }
+
+        function renderImportPreview() {
+            const section = document.getElementById('import-preview-section');
+            const summary = document.getElementById('import-preview-summary');
+            const meta = document.getElementById('import-preview-meta');
+            const tbody = document.getElementById('import-preview-tbody');
+
+            const items = appState.pendingImportItems;
+            summary.textContent = `Detected ${items.length} credential${items.length === 1 ? '' : 's'}`;
+            meta.textContent = `Source: ${appState.pendingImportSource}`;
+
+            tbody.innerHTML = items.slice(0, 50).map(item => `
+                <tr>
+                    <td class="py-2 px-3 font-medium text-slate-900 dark:text-slate-100 truncate max-w-[140px]">${escapeHTML(item.title)}</td>
+                    <td class="py-2 px-3 text-slate-600 dark:text-slate-300 truncate max-w-[140px]">${escapeHTML(item.username || '—')}</td>
+                    <td class="py-2 px-3 font-mono text-slate-400">••••••••</td>
+                    <td class="py-2 px-3"><span class="px-2 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-[11px]">${escapeHTML(item.category)}</span></td>
+                </tr>
+            `).join('') + (items.length > 50 ? `
+                <tr>
+                    <td colspan="4" class="py-2 px-3 text-center text-slate-400 italic">...and ${items.length - 50} more credentials</td>
+                </tr>
+            ` : '');
+
+            section.classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function resetImportPreview() {
+            appState.pendingImportItems = [];
+            appState.pendingImportSource = '';
+            const section = document.getElementById('import-preview-section');
+            if (section) section.classList.add('hidden');
+        }
+
+        async function commitImportedCredentials() {
+            if (appState.pendingImportItems.length === 0) return;
+
+            const skipDuplicates = document.getElementById('import-skip-duplicates').checked;
+            let addedCount = 0;
+            let skippedCount = 0;
+
+            appState.pendingImportItems.forEach(incoming => {
+                if (skipDuplicates) {
+                    const isDuplicate = appState.credentials.some(existing =>
+                        existing.title.toLowerCase() === incoming.title.toLowerCase() &&
+                        existing.username.toLowerCase() === incoming.username.toLowerCase() &&
+                        existing.password === incoming.password
+                    );
+                    if (isDuplicate) {
+                        skippedCount++;
+                        return;
+                    }
+                }
+                appState.credentials.unshift({
+                    ...incoming,
+                    id: crypto.randomUUID(),
+                    updatedAt: Date.now()
+                });
+                addedCount++;
+            });
+
+            await saveVaultToStorage();
+            closeImportExportModal();
+            refreshDashboard();
+
+            const msg = skippedCount > 0
+                ? `Imported ${addedCount} credentials (${skippedCount} duplicate${skippedCount === 1 ? '' : 's'} skipped).`
+                : `Successfully encrypted & imported ${addedCount} credentials.`;
+            showToast(msg, 'success');
+        }
+
+        /**
+         * Lock Screen Encrypted JSON Restore
+         */
+        async function importVaultFromLockScreen(event) {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (!file) return;
+
+            try {
+                const text = await file.text();
+                const parsed = JSON.parse(text);
+                const payload = parsed.payload || parsed;
+
+                if (!payload.salt || !payload.iv || !payload.ciphertext) {
+                    showToast('Invalid VaultGuard encrypted backup file.', 'error');
+                    return;
+                }
+
+                localStorage.setItem(STORAGE_KEYS.VAULT_DATA, JSON.stringify(payload));
+                showToast('Encrypted backup loaded! Enter its Master Password to unlock.', 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('Could not read backup JSON file.', 'error');
+            }
+        }
+
+        /**
+         * Custom Confirmation Modal Helpers & Toast Notifications
+         */
+        let pendingConfirmCallback = null;
+
+        function openConfirmModal(title, message, onConfirm) {
+            document.getElementById('confirm-title').textContent = title;
+            document.getElementById('confirm-message').textContent = message;
+            pendingConfirmCallback = onConfirm;
+            document.getElementById('confirm-modal').classList.remove('hidden');
+        }
+
+        function closeConfirmModal() {
+            document.getElementById('confirm-modal').classList.add('hidden');
+            pendingConfirmCallback = null;
+        }
+
+        document.getElementById('confirm-action-btn').addEventListener('click', () => {
+            if (pendingConfirmCallback) pendingConfirmCallback();
+            closeConfirmModal();
+        });
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const colors = {
+                success: 'bg-emerald-600 text-white border-emerald-500',
+                error: 'bg-rose-600 text-white border-rose-500',
+                warning: 'bg-amber-600 text-white border-amber-500',
+                info: 'bg-slate-800 text-white border-slate-700'
+            };
+
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border text-sm font-medium flex items-center justify-between gap-3 transition-all duration-300 ${colors[type] || colors.info}`;
+            toast.innerHTML = `<span>${escapeHTML(message)}</span>`;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(8px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        function toggleInputVisibility(inputId, btn) {
+            const input = document.getElementById(inputId);
+            const isPassword = input.type === 'password';
+            input.type = isPassword ? 'text' : 'password';
+            btn.innerHTML = `<i data-lucide="${isPassword ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
+            lucide.createIcons();
+        }
+
+        /**
+         * Utility Helpers
+         */
+        function escapeHTML(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function escapeJSString(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/\\/g, '\\\\')
+                .replace(/'/g, "\\'")
+                .replace(/"/g, '\\"')
+                .replace(/\n/g, '\\n')
+                .replace(/\r/g, '\\r');
+        }
+
+        function formatRelativeDate(timestamp) {
+            if (!timestamp) return 'recently';
+            const diffDays = Math.floor((Date.now() - timestamp) / 86400000);
+            if (diffDays === 0) return 'today';
+            if (diffDays === 1) return 'yesterday';
+            if (diffDays < 30) return `${diffDays}d ago`;
+            return new Date(timestamp).toLocaleDateString();
+        }
+    </script>
+</body>
+</html>
